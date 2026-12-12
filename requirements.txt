@@ -1,0 +1,11 @@
+# Install PyTorch for your platform first (https://pytorch.org/get-started/locally/), then: pip install -r requirements.txt
+torch>=2.3
+torchvision
+segmentation-models-pytorch
+tifffile
+scikit-learn>=1.0
+numpy
+pandas
+matplotlib
+jupyterlab
+ipywidgets

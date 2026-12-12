@@ -1,0 +1,20 @@
+# Environment used for the reported results (Windows 10, NVIDIA driver with CUDA 12.4, RTX 2080 Super Max-Q).
+# For other setups see docs/setup.md.
+name: uhcs
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu124
+      - torch==2.6.0+cu124
+      - torchvision==0.21.0+cu124
+      - segmentation-models-pytorch==0.6.0
+      - tifffile
+      - scikit-learn
+      - numpy
+      - pandas
+      - matplotlib
+      - jupyterlab
+      - ipywidgets
+variables:
+  PYTHONNOUSERSITE: "1"   # ignore packages installed with `pip --user`, which can shadow this environment on Windows
