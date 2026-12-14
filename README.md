@@ -8,7 +8,11 @@ This project tests that claim on the ultrahigh-carbon steel (UHCS) benchmark (De
 
 **Compared:**
 
-- ImageNet- and MicroNet-pre-trained ResNet50 encoders in a U-Net, either fine-tuned or with the encoder frozen;
+- three ResNet50 encoders in a U-Net:
+  - **ImageNet**: the standard ImageNet weights;
+  - **MicroNet**: pre-trained on MicroNet from scratch;
+  - **ImageNet → MicroNet**: ImageNet weights further pre-trained on MicroNet;
+- each encoder either fine-tuned or frozen;
 - learning curves from 2 training images up to the full training fold.
 
 Every model is evaluated with the same sample-grouped 4-fold cross-validation and gets the same training budget.
@@ -19,19 +23,22 @@ The whole pipeline is in a single notebook, [`notebooks/uhcs_pretraining_study.i
 
 - **The benchmark's original split leaks.** In the original split, 5 of the 12 steel samples (17 of 24 images) have images on both sides of a train/validation boundary.
   All results below use a sample-grouped, pinned 4-fold split instead.
-- **ImageNet beats MicroNet at every training-set size.** On the full training folds, the ImageNet-pre-trained ResNet50 reaches 0.744 ± 0.038 mIoU, against 0.617 ± 0.045 for MicroNet.
-  MicroNet is worse in every one of the 60 paired fine-tuned comparisons (5 training-set sizes × 3 seeds × 4 folds) and in all 4 frozen-encoder folds.
-- **The gap widens as data shrink.** The paired difference MicroNet − ImageNet is −0.131 mIoU with all training images and −0.166 with 2.
-  This is the opposite of the expectation that domain-specific pre-training helps most when labels are scarce.
-- **ImageNet features are already sufficient for this task.**
+- **ImageNet is the best of the three encoders at every training-set size**, from 2 images to the full training fold. Neither microscopy encoder overtakes it when labels are scarce.
+- **Pre-training on MicroNet from scratch costs about 0.13 mIoU.**
+  - This encoder is worse than ImageNet in all 60 paired fine-tuned comparisons (5 training-set sizes × 3 seeds × 4 folds).
+  - The gap grows from −0.131 mIoU with all training images to −0.166 with 2.
+  - Its Widmanstätten cementite IoU is half that of ImageNet (0.276 vs. 0.564).
+- **Starting from ImageNet recovers almost all of that loss.**
+  - The ImageNet → MicroNet encoder trails ImageNet by only 0.015–0.030 mIoU across training-set sizes (0.734 vs. 0.744 on the full folds).
+  - It beats ImageNet in 8 of the 60 paired comparisons, all with 16 or fewer training images.
+  - The additional pre-training on MicroNet does not help on this dataset. It costs a small but consistent 0.02 mIoU on average.
+- **ImageNet features already suffice for this task.**
   - Freezing the ImageNet encoder costs only 0.008 mIoU (0.736 vs. 0.744).
   - With 8 training images, the model reaches 0.733 mIoU, within 0.012 of the full training folds.
-- **MicroNet loses most on the rarest constituent.** Its Widmanstätten cementite IoU is 0.276, against 0.564 for ImageNet. The second-largest gap is on the cementite network (0.762 vs. 0.856).
 
-These results concern the single MicroNet encoder tested here: a ResNet50 pre-trained on MicroNet from scratch.
-In the authors' own benchmark, this is one of the weaker MicroNet encoders, at 62–77 % top-1 accuracy on MicroNet depending on the version.
-The ResNet50 that was first pre-trained on ImageNet and then fine-tuned on MicroNet reaches 90 %.
-The results therefore do not show that microscopy pre-training is unhelpful in general.
+The large deficit of MicroNet is therefore tied to the encoder's initialisation, not to microscopy pre-training as such.
+This matches the MicroNet authors' own benchmark: there, the ResNet50 pre-trained on MicroNet from scratch is a weak classifier (62–77 % top-1 accuracy on MicroNet, depending on the version), while the ImageNet → MicroNet ResNet50 reaches 90 %.
+On UHCS, with this architecture and training budget, microscopy pre-training gives no measurable benefit over ImageNet, even with two labelled images.
 
 ## Dataset
 
@@ -74,17 +81,17 @@ In the original split, **5 of the 12 samples (17 of 24 images) have images on bo
 | IoU is computed from the confusion matrix pooled over each validation fold | Many images contain almost no Widmanstätten cementite, and per-image averaging would be dominated by them |
 | Class-weighted cross-entropy + soft Dice loss | Widmanstätten cementite covers only 2.7 % of the pixels |
 | Nested few-shot subsets (the 2-image subset is contained in the 4-image subset, ...) and 3 seeds | Gives smoother curves and separates the effect of data quantity from the effect of which images are chosen |
-| Paired comparison per (fold, seed) | Both encoders see identical training and validation images, so fold-to-fold variance cancels out of the difference |
-| Identical augmentation, normalisation and hyper-parameters for both encoders | The encoder initialisation is the only variable |
+| Paired comparison per (fold, seed) | All encoders see identical training and validation images, so fold-to-fold variance cancels out of the difference |
+| Identical augmentation, normalisation and hyper-parameters for all encoders | The encoder initialisation is the only variable |
 
 ## Experiments
 
 | | Configurations | Training images per fold | Seeds | Runs |
 |---|---|---|---|---|
-| Comparison | {ImageNet, MicroNet} × {fine-tuned, frozen encoder} | all (17–19) | 1 | 16 |
-| Few-shot | {ImageNet, MicroNet}, fine-tuned | 2, 4, 8, 16, all | 3 | 120 |
+| Comparison | {ImageNet, MicroNet, ImageNet → MicroNet} × {fine-tuned, frozen encoder} | all (17–19) | 1 | 24 |
+| Few-shot | {ImageNet, MicroNet, ImageNet → MicroNet}, fine-tuned | 2, 4, 8, 16, all | 3 | 180 |
 
-The two experiments share 8 runs, so the whole study is 128 training runs.
+The two experiments share 12 runs, so the whole study is 192 training runs.
 
 ## Results
 
@@ -97,8 +104,10 @@ Protocol: U-Net + resnet50, 4-fold CV grouped by `sample_id` (pinned split), 100
 |---|---|---|---|---|---|
 | ImageNet, fine-tuned | 0.744 ± 0.038 | 0.640 ± 0.091 | 0.856 ± 0.074 | 0.915 ± 0.019 | 0.564 ± 0.048 |
 | MicroNet, fine-tuned | 0.617 ± 0.045 | 0.554 ± 0.073 | 0.762 ± 0.077 | 0.875 ± 0.016 | 0.276 ± 0.045 |
+| ImageNet → MicroNet, fine-tuned | 0.734 ± 0.038 | 0.639 ± 0.080 | 0.843 ± 0.080 | 0.915 ± 0.009 | 0.540 ± 0.038 |
 | ImageNet, frozen encoder | 0.736 ± 0.036 | 0.628 ± 0.072 | 0.846 ± 0.082 | 0.913 ± 0.011 | 0.556 ± 0.048 |
 | MicroNet, frozen encoder | 0.601 ± 0.040 | 0.524 ± 0.067 | 0.720 ± 0.049 | 0.870 ± 0.015 | 0.291 ± 0.060 |
+| ImageNet → MicroNet, frozen encoder | 0.711 ± 0.031 | 0.604 ± 0.079 | 0.818 ± 0.081 | 0.909 ± 0.007 | 0.515 ± 0.051 |
 
 Paired difference MicroNet − ImageNet, fine-tuned (mIoU, over folds and seeds):
 
@@ -106,21 +115,33 @@ Paired difference MicroNet − ImageNet, fine-tuned (mIoU, over folds and seeds)
 |---|---|---|
 | -0.131 | 0.027 | 0 / 12 |
 
+Paired difference ImageNet → MicroNet − ImageNet, fine-tuned (mIoU, over folds and seeds):
+
+| Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
+|---|---|---|
+| -0.018 | 0.014 | 0 / 12 |
+
 Paired difference MicroNet − ImageNet, frozen encoder (mIoU, over folds):
 
 | Δ mIoU (mean) | Δ SD | MicroNet better |
 |---|---|---|
 | -0.135 | 0.035 | 0 / 4 |
 
+Paired difference ImageNet → MicroNet − ImageNet, frozen encoder (mIoU, over folds):
+
+| Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
+|---|---|---|
+| -0.024 | 0.015 | 0 / 4 |
+
 **Few-shot** (validation mIoU, mean ± SD over seeds; each seed averaged over 4 folds)
 
-| training images | ImageNet | MicroNet |
-|---|---|---|
-| 2 | 0.657 ± 0.051 | 0.492 ± 0.049 |
-| 4 | 0.710 ± 0.019 | 0.565 ± 0.033 |
-| 8 | 0.733 ± 0.004 | 0.595 ± 0.015 |
-| 16 | 0.742 ± 0.002 | 0.615 ± 0.002 |
-| all | 0.745 ± 0.004 | 0.614 ± 0.003 |
+| training images | ImageNet | MicroNet | ImageNet → MicroNet |
+|---|---|---|---|
+| 2 | 0.657 ± 0.051 | 0.492 ± 0.049 | 0.627 ± 0.041 |
+| 4 | 0.710 ± 0.019 | 0.565 ± 0.033 | 0.690 ± 0.005 |
+| 8 | 0.733 ± 0.004 | 0.595 ± 0.015 | 0.707 ± 0.008 |
+| 16 | 0.742 ± 0.002 | 0.615 ± 0.002 | 0.727 ± 0.001 |
+| all | 0.745 ± 0.004 | 0.614 ± 0.003 | 0.727 ± 0.007 |
 
 Paired difference MicroNet − ImageNet (fine-tuned), over seeds × folds:
 
@@ -132,13 +153,23 @@ Paired difference MicroNet − ImageNet (fine-tuned), over seeds × folds:
 | 16 | -0.127 | 0.023 | 0 / 12 |
 | all | -0.131 | 0.027 | 0 / 12 |
 
+Paired difference ImageNet → MicroNet − ImageNet (fine-tuned), over seeds × folds:
+
+| training images | Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
+|---|---|---|---|
+| 2 | -0.030 | 0.046 | 3 / 12 |
+| 4 | -0.020 | 0.025 | 2 / 12 |
+| 8 | -0.026 | 0.024 | 2 / 12 |
+| 16 | -0.015 | 0.015 | 1 / 12 |
+| all | -0.018 | 0.014 | 0 / 12 |
+
 ![few-shot learning curve](results/figures/fewshot_curve.png)
 
 **Validation predictions, fold 0** (ImageNet, fine-tuned)
 
 ![fold 0 predictions](results/figures/imagenet_fold0_predictions.png)
 
-_Environment: NVIDIA GeForce RTX 2080 Super with Max-Q Design; Python 3.12.16; PyTorch 2.6.0+cu124; segmentation-models-pytorch 0.6.0; scikit-learn 1.10.0. Generated 2026-12-12._
+_Environment: NVIDIA GeForce RTX 2080 Super with Max-Q Design; Python 3.12.16; PyTorch 2.6.0+cu124; segmentation-models-pytorch 0.6.0; scikit-learn 1.10.0. Generated 2026-12-15._
 <!-- results:end -->
 
 ## Reproducing
@@ -163,7 +194,7 @@ jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeou
 ```
 
 When the notebook runs inside the repository, it copies its outputs to `results/` and rewrites the Results section of this README.
-One training run takes about 4 minutes on a laptop RTX 2080 Super (Max-Q), so the full study takes about 8–9 hours.
+One training run takes about 4 minutes on a laptop RTX 2080 Super (Max-Q), so the full study takes about 13 hours.
 [`docs/setup.md`](docs/setup.md) covers other CUDA versions, Apple silicon and common installation problems.
 
 ## Repository layout
@@ -181,16 +212,17 @@ environment.yml, requirements.txt        dependencies
 - **Small data.** There are 24 images from 12 samples, and each validation fold holds 1–5 samples. Fold-to-fold variation is large, which is why paired differences are reported alongside the means.
 - **Scale is not normalised.** The pixel size varies about tenfold, so the same constituent appears at very different scales.
 - **Related samples.** Samples 29, 33 and 40 share one anneal and differ only in the cooling method. They can be split apart under `group_by='sample_id'`; `group_by='condition'` keeps them together.
-- **One setting.** The study uses one architecture (U-Net / ResNet50) and one hyper-parameter setting for both encoders. Tuning each encoder separately could change the size of the gap.
-- **One MicroNet encoder.** Only the ResNet50 pre-trained on MicroNet from scratch was tested, because ImageNet → MicroNet ResNet50 weights could not be found on Hugging Face.
-  A stronger microscopy encoder, such as the MicroNet SE-ResNeXt50 compared against its ImageNet counterpart, is the natural next experiment.
+- **One setting.** The study uses one hyper-parameter setting for all encoders. Tuning each encoder separately could change the size of the gaps.
+- **One architecture.** Only ResNet50 encoders were compared. In the MicroNet benchmark, other architectures such as SE-ResNeXt are stronger microscopy encoders.
+  Comparing one of them against its own ImageNet counterpart is the natural next experiment.
 
 ## References
 
 - B. L. DeCost, B. Lei, T. Francis, E. A. Holm. High throughput quantitative metallography for complex microstructures using deep learning: a case study in ultrahigh carbon steel. *Microscopy and Microanalysis* 25(1), 2019.
 - Ultrahigh carbon steel micrographs. NIST Materials Data Repository, [hdl.handle.net/11256/940](https://hdl.handle.net/11256/940).
 - J. Stuckner, B. Harder, T. M. Smith. Microstructure segmentation with deep learning encoders pre-trained on a large microscopy dataset. *npj Computational Materials*, 2022. [doi:10.1038/s41524-022-00878-5](https://doi.org/10.1038/s41524-022-00878-5).
-  The MicroNet encoder weights are from [`jstuckner/microscopy-resnet50-micronet`](https://huggingface.co/jstuckner/microscopy-resnet50-micronet).
+  The microscopy encoder weights are from [`jstuckner/microscopy-resnet50-micronet`](https://huggingface.co/jstuckner/microscopy-resnet50-micronet)
+  and [`jstuckner/microscopy-resnet50-imagenet-micronet`](https://huggingface.co/jstuckner/microscopy-resnet50-imagenet-micronet).
   The encoder accuracies on MicroNet are taken from [`nasa/pretrained-microscopy-models`](https://github.com/nasa/pretrained-microscopy-models).
 - P. Iakubovskii. [segmentation_models.pytorch](https://github.com/qubvel/segmentation_models.pytorch).
 
