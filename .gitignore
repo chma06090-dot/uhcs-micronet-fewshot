@@ -6,6 +6,8 @@ data/
 *.pth.tar
 micrographs.zip
 uhcs_results.zip
+.publish-*/
+*.tmp
 
 # Python / Jupyter
 __pycache__/

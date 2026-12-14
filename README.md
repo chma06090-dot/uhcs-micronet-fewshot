@@ -23,22 +23,27 @@ The whole pipeline is in a single notebook, [`notebooks/uhcs_pretraining_study.i
 
 - **The benchmark's original split leaks.** In the original split, 5 of the 12 steel samples (17 of 24 images) have images on both sides of a train/validation boundary.
   All results below use a sample-grouped, pinned 4-fold split instead.
-- **ImageNet is the best of the three encoders at every training-set size**, from 2 images to the full training fold. Neither microscopy encoder overtakes it when labels are scarce.
-- **Pre-training on MicroNet from scratch costs about 0.13 mIoU.**
-  - This encoder is worse than ImageNet in all 60 paired fine-tuned comparisons (5 training-set sizes × 3 seeds × 4 folds).
-  - The gap grows from −0.131 mIoU with all training images to −0.166 with 2.
-  - Its Widmanstätten cementite IoU is half that of ImageNet (0.276 vs. 0.564).
-- **Starting from ImageNet recovers almost all of that loss.**
-  - The ImageNet → MicroNet encoder trails ImageNet by only 0.015–0.030 mIoU across training-set sizes (0.734 vs. 0.744 on the full folds).
-  - It beats ImageNet in 8 of the 60 paired comparisons, all with 16 or fewer training images.
-  - The additional pre-training on MicroNet does not help on this dataset. It costs a small but consistent 0.02 mIoU on average.
-- **ImageNet features already suffice for this task.**
-  - Freezing the ImageNet encoder costs only 0.008 mIoU (0.736 vs. 0.744).
-  - With 8 training images, the model reaches 0.733 mIoU, within 0.012 of the full training folds.
+- **ImageNet has the highest mean mIoU of the three encoders at every training-set size**, from 2 images to the full training fold. Neither microscopy encoder overtakes it on average when labels are scarce.
+- **The encoder pre-trained on MicroNet from scratch trails ImageNet by 0.13–0.17 mIoU.**
+  - It scores lower than ImageNet in all 60 paired fine-tuned runs (5 training-set sizes × 3 seeds × 4 folds).
+  - The mean paired difference is −0.131 mIoU with all training images and −0.166 with 2.
+  - On the full training folds (seed 0), its Widmanstätten cementite IoU is about half that of ImageNet (0.276 vs. 0.564).
+- **The ImageNet → MicroNet encoder comes much closer.**
+  - Across the five training-set sizes, ImageNet → MicroNet trailed ImageNet by 0.015–0.030 mean mIoU. With all training images, mean mIoU was 0.727 versus 0.745 across three seeds and four folds.
+  - It scores higher than ImageNet in 8 of the 60 paired runs, all with 16 or fewer training images.
+  - On this dataset, the additional pre-training on MicroNet gave no gain over the ImageNet weights it started from (mean paired difference −0.022 mIoU).
+- **ImageNet features already go a long way on this task.**
+  - On the full training folds (seed 0), freezing the ImageNet encoder lowers mIoU by 0.008 (0.736 vs. 0.744).
+  - With 8 training images, mean mIoU over three seeds is 0.733, against 0.745 with all training images.
 
-The large deficit of MicroNet is therefore tied to the encoder's initialisation, not to microscopy pre-training as such.
-This matches the MicroNet authors' own benchmark: there, the ResNet50 pre-trained on MicroNet from scratch is a weak classifier (62–77 % top-1 accuracy on MicroNet, depending on the version), while the ImageNet → MicroNet ResNet50 reaches 90 %.
-On UHCS, with this architecture and training budget, microscopy pre-training gives no measurable benefit over ImageNet, even with two labelled images.
+**Scope of these results.**
+
+- **The paired runs are not independent observations.** At one training-set size, the 12 paired differences share their validation folds, and the subsets of one seed are nested across sizes.
+  The win counts and SDs therefore describe how consistent the differences are across runs; they are not a significance test.
+- **The cause of the gap between the two microscopy encoders is not isolated.** The gap fits the MicroNet authors' own benchmark.
+  There, the ResNet50 pre-trained on MicroNet from scratch is a much weaker classifier (62–77 % top-1 accuracy on MicroNet, depending on the version) than the ImageNet → MicroNet ResNet50 (90 %).
+  Attributing the gap to the starting weights alone would require both encoders to share the same MicroNet data version, pre-training recipe and budget, which this study did not check.
+- **Result.** On UHCS, with this architecture and training budget, neither microscopy encoder improved on ImageNet, even with two labelled images.
 
 ## Dataset
 
@@ -76,13 +81,14 @@ In the original split, **5 of the 12 samples (17 of 24 images) have images on bo
 
 | Choice | Reason |
 |---|---|
-| Fixed budget of 1000 steps (50 epochs × 20 steps × batch 8) for every run | Points on the learning curve differ only in the amount of data, not in the number of updates |
-| The last-epoch model is reported; no checkpoint is selected | There is no separate test set. Selecting a checkpoint on the validation fold would bias the score that is then reported on that same fold |
+| Fixed budget of 1000 optimiser iterations (50 epochs × 20 iterations × batch 8) for every run | Points on the learning curve differ only in the amount of data, not in the number of iterations. With mixed precision, an iteration whose gradients overflow skips its parameter update while the learning-rate schedule advances; the current notebook logs the number of skipped updates per run |
+| The model after the last iteration is reported; no checkpoint is selected | There is no separate test set. Selecting a checkpoint on the validation fold would bias the score that is then reported on that same fold |
 | IoU is computed from the confusion matrix pooled over each validation fold | Many images contain almost no Widmanstätten cementite, and per-image averaging would be dominated by them |
 | Class-weighted cross-entropy + soft Dice loss | Widmanstätten cementite covers only 2.7 % of the pixels |
 | Nested few-shot subsets (the 2-image subset is contained in the 4-image subset, ...) and 3 seeds | Gives smoother curves and separates the effect of data quantity from the effect of which images are chosen |
 | Paired comparison per (fold, seed) | All encoders see identical training and validation images, so fold-to-fold variance cancels out of the difference |
-| Identical augmentation, normalisation and hyper-parameters for all encoders | The encoder initialisation is the only variable |
+| Identical augmentation, normalisation and hyper-parameters for all encoders | Within this study, the encoder initialisation is the only variable |
+| Every run is identified by a hash of its full configuration, the split and data fingerprints and the encoder-weight source | A cached run is reused only if nothing that affects training has changed, and the result tables include only runs of the current protocol |
 
 ## Experiments
 
@@ -93,10 +99,16 @@ In the original split, **5 of the 12 samples (17 of 24 images) have images on bo
 
 The two experiments share 12 runs, so the whole study is 192 training runs.
 
+**Pinned inputs.**
+
+- **Annotations.** `bdecost/uhcs-segment` at commit `7aea6f3`.
+- **Encoder weights.** The two Hugging Face weight files at fixed revisions, verified by SHA-256.
+- **Data fingerprint.** The images and labels are fingerprinted after loading and compared with the fingerprint of the data behind the reported results.
+
 ## Results
 
 <!-- results:start -->
-Protocol: U-Net + resnet50, 4-fold CV grouped by `sample_id` (pinned split), 1000 steps × batch 8, loss `ce+dice`, last-epoch model.
+_Run log v1: 192 runs in [`results/legacy_v1/`](results/legacy_v1/), made with the notebook versions committed as `5841f9e` and `6714d29`. Protocol: U-Net + ResNet50; 4-fold cross-validation grouped by steel sample (pinned split); 1000 iterations × batch 8, 384 px crops; AdamW, lr 2e-4, weight decay 1e-4; class-weighted cross-entropy + Dice; mixed precision; last-iteration model. These settings were constants of the notebook and are not stored in the log; the [legacy notes](results/legacy_v1/README.md) list what each run recorded._
 
 **Full training folds** (mean ± SD over 4 folds, seed 0)
 
@@ -109,67 +121,56 @@ Protocol: U-Net + resnet50, 4-fold CV grouped by `sample_id` (pinned split), 100
 | MicroNet, frozen encoder | 0.601 ± 0.040 | 0.524 ± 0.067 | 0.720 ± 0.049 | 0.870 ± 0.015 | 0.291 ± 0.060 |
 | ImageNet → MicroNet, frozen encoder | 0.711 ± 0.031 | 0.604 ± 0.079 | 0.818 ± 0.081 | 0.909 ± 0.007 | 0.515 ± 0.051 |
 
-Paired difference MicroNet − ImageNet, fine-tuned (mIoU, over folds and seeds):
+**Paired difference to ImageNet, all training images** (mIoU, microscopy encoder minus ImageNet, same fold and seed)
 
-| Δ mIoU (mean) | Δ SD | MicroNet better |
-|---|---|---|
-| -0.131 | 0.027 | 0 / 12 |
+| encoder | training | seeds × folds | Δ mIoU (mean) | Δ SD | better than ImageNet |
+|---|---|---|---|---|---|
+| MicroNet | fine-tuned | 3 × 4 | -0.131 | 0.027 | 0 / 12 |
+| ImageNet → MicroNet | fine-tuned | 3 × 4 | -0.018 | 0.014 | 0 / 12 |
+| MicroNet | frozen encoder | 1 × 4 | -0.135 | 0.035 | 0 / 4 |
+| ImageNet → MicroNet | frozen encoder | 1 × 4 | -0.024 | 0.015 | 0 / 4 |
 
-Paired difference ImageNet → MicroNet − ImageNet, fine-tuned (mIoU, over folds and seeds):
+**Few-shot** (validation mIoU, mean ± SD over 3 seeds; each seed averaged over 4 folds)
 
-| Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
-|---|---|---|
-| -0.018 | 0.014 | 0 / 12 |
+| training images | ImageNet | MicroNet | ImageNet → MicroNet | steel samples per subset (mean) |
+|---|---|---|---|---|
+| 2 | 0.657 ± 0.051 | 0.492 ± 0.049 | 0.627 ± 0.041 | 1.6 |
+| 4 | 0.710 ± 0.019 | 0.565 ± 0.033 | 0.690 ± 0.005 | 3.2 |
+| 8 | 0.733 ± 0.004 | 0.595 ± 0.015 | 0.707 ± 0.008 | 5.3 |
+| 16 | 0.742 ± 0.002 | 0.615 ± 0.002 | 0.727 ± 0.001 | 8.4 |
+| all | 0.745 ± 0.004 | 0.614 ± 0.003 | 0.727 ± 0.007 | 9.0 |
 
-Paired difference MicroNet − ImageNet, frozen encoder (mIoU, over folds):
+The few-shot subsets are counted in images, so a small subset can hold several images of one steel sample. In 5 of the 12 two-image subsets, both images come from the same sample. The sample counts were reconstructed from the split and the seed, because the v1 log does not store the chosen images (see the legacy notes).
 
-| Δ mIoU (mean) | Δ SD | MicroNet better |
-|---|---|---|
-| -0.135 | 0.035 | 0 / 4 |
+Paired difference MicroNet − ImageNet (fine-tuned):
 
-Paired difference ImageNet → MicroNet − ImageNet, frozen encoder (mIoU, over folds):
+| training images | seeds × folds | Δ mIoU (mean) | Δ SD | MicroNet better |
+|---|---|---|---|---|
+| 2 | 3 × 4 | -0.166 | 0.084 | 0 / 12 |
+| 4 | 3 × 4 | -0.145 | 0.050 | 0 / 12 |
+| 8 | 3 × 4 | -0.138 | 0.024 | 0 / 12 |
+| 16 | 3 × 4 | -0.127 | 0.023 | 0 / 12 |
+| all | 3 × 4 | -0.131 | 0.027 | 0 / 12 |
 
-| Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
-|---|---|---|
-| -0.024 | 0.015 | 0 / 4 |
+Paired difference ImageNet → MicroNet − ImageNet (fine-tuned):
 
-**Few-shot** (validation mIoU, mean ± SD over seeds; each seed averaged over 4 folds)
+| training images | seeds × folds | Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
+|---|---|---|---|---|
+| 2 | 3 × 4 | -0.030 | 0.046 | 3 / 12 |
+| 4 | 3 × 4 | -0.020 | 0.025 | 2 / 12 |
+| 8 | 3 × 4 | -0.026 | 0.024 | 2 / 12 |
+| 16 | 3 × 4 | -0.015 | 0.015 | 1 / 12 |
+| all | 3 × 4 | -0.018 | 0.014 | 0 / 12 |
 
-| training images | ImageNet | MicroNet | ImageNet → MicroNet |
-|---|---|---|---|
-| 2 | 0.657 ± 0.051 | 0.492 ± 0.049 | 0.627 ± 0.041 |
-| 4 | 0.710 ± 0.019 | 0.565 ± 0.033 | 0.690 ± 0.005 |
-| 8 | 0.733 ± 0.004 | 0.595 ± 0.015 | 0.707 ± 0.008 |
-| 16 | 0.742 ± 0.002 | 0.615 ± 0.002 | 0.727 ± 0.001 |
-| all | 0.745 ± 0.004 | 0.614 ± 0.003 | 0.727 ± 0.007 |
+The paired differences at one training-set size are not independent: the subsets of one seed are nested, and every seed uses the same four validation folds.
 
-Paired difference MicroNet − ImageNet (fine-tuned), over seeds × folds:
+![few-shot learning curve](results/legacy_v1/figures/fewshot_curve.png)
 
-| training images | Δ mIoU (mean) | Δ SD | MicroNet better |
-|---|---|---|---|
-| 2 | -0.166 | 0.084 | 0 / 12 |
-| 4 | -0.145 | 0.050 | 0 / 12 |
-| 8 | -0.138 | 0.024 | 0 / 12 |
-| 16 | -0.127 | 0.023 | 0 / 12 |
-| all | -0.131 | 0.027 | 0 / 12 |
+**Validation predictions, fold 0** (ImageNet, fine-tuned, seed 0)
 
-Paired difference ImageNet → MicroNet − ImageNet (fine-tuned), over seeds × folds:
+![fold 0 predictions](results/legacy_v1/figures/imagenet_fold0_predictions.png)
 
-| training images | Δ mIoU (mean) | Δ SD | ImageNet → MicroNet better |
-|---|---|---|---|
-| 2 | -0.030 | 0.046 | 3 / 12 |
-| 4 | -0.020 | 0.025 | 2 / 12 |
-| 8 | -0.026 | 0.024 | 2 / 12 |
-| 16 | -0.015 | 0.015 | 1 / 12 |
-| all | -0.018 | 0.014 | 0 / 12 |
-
-![few-shot learning curve](results/figures/fewshot_curve.png)
-
-**Validation predictions, fold 0** (ImageNet, fine-tuned)
-
-![fold 0 predictions](results/figures/imagenet_fold0_predictions.png)
-
-_Environment: NVIDIA GeForce RTX 2080 Super with Max-Q Design; Python 3.12.16; PyTorch 2.6.0+cu124; segmentation-models-pytorch 0.6.0; scikit-learn 1.10.0. Generated 2026-12-15._
+_Environment at export (not recorded per run): NVIDIA GeForce RTX 2080 Super with Max-Q Design; Python 3.12.16; PyTorch 2.6.0+cu124; segmentation-models-pytorch 0.6.0; scikit-learn 1.10.0._
 <!-- results:end -->
 
 ## Reproducing
@@ -177,7 +178,7 @@ _Environment: NVIDIA GeForce RTX 2080 Super with Max-Q Design; Python 3.12.16; P
 **Colab.** Open the notebook with the badge above, select a GPU runtime and run all cells.
 
 - To keep results across disconnects, set `USE_DRIVE = True`.
-- The few-shot experiment is switched on with `RUN_FEWSHOT = True`. Runs that are already in `results.csv` are skipped, so the study can be completed over several sessions.
+- The few-shot experiment is switched on with `RUN_FEWSHOT = True`. Runs that are already in `runs.csv` with the same configuration are skipped, so the study can be completed over several sessions.
 
 **Local (conda).**
 
@@ -187,13 +188,14 @@ conda activate uhcs
 jupyter lab notebooks/uhcs_pretraining_study.ipynb
 ```
 
-To run the full study without a browser, set `RUN_FEWSHOT = True` in the notebook and run:
+To run the full study without a browser, set `RUN_FEWSHOT = True` in the notebook (and `PUBLISH = True` to update `results/` and this README at the end), then run:
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/uhcs_pretraining_study.ipynb
 ```
 
-When the notebook runs inside the repository, it copies its outputs to `results/` and rewrites the Results section of this README.
+The notebook writes its tables to `notebooks/workdir/results/summary_<protocol id>.md`. It changes `results/` and the Results section of this README only when `PUBLISH = True` is set and every run and figure of the study exists for the current protocol.
+If anything is missing, it lists the missing runs and leaves the repository unchanged.
 One training run takes about 4 minutes on a laptop RTX 2080 Super (Max-Q), so the full study takes about 13 hours.
 [`docs/setup.md`](docs/setup.md) covers other CUDA versions, Apple silicon and common installation problems.
 
@@ -201,7 +203,8 @@ One training run takes about 4 minutes on a laptop RTX 2080 Super (Max-Q), so th
 
 ```
 notebooks/uhcs_pretraining_study.ipynb   full pipeline: data, split, training, evaluation, export
-results/                                 results.csv, pinned split, summary.md and figures (written by the notebook)
+results/                                 published run log (runs.csv), pinned split, summary.md and figures (written with PUBLISH = True)
+results/legacy_v1/                       first run log (192 runs) behind the results above, kept unchanged
 figures/                                 static figures used in this README
 docs/setup.md                            environment notes and troubleshooting
 environment.yml, requirements.txt        dependencies
@@ -213,6 +216,12 @@ environment.yml, requirements.txt        dependencies
 - **Scale is not normalised.** The pixel size varies about tenfold, so the same constituent appears at very different scales.
 - **Related samples.** Samples 29, 33 and 40 share one anneal and differ only in the cooling method. They can be split apart under `group_by='sample_id'`; `group_by='condition'` keeps them together.
 - **One setting.** The study uses one hyper-parameter setting for all encoders. Tuning each encoder separately could change the size of the gaps.
+- **Few-shot subsets are drawn per image.** A two-image subset can hold two images of the same steel sample, which happened in 5 of the 12 two-image subsets.
+  A variant that forces the images of a subset to come from different samples has not been run.
+- **Provenance of the reported runs.** The reported runs come from an earlier version of the notebook.
+  - Their log stores, per run, the encoder, the training-set size, the fold, the seed and the metrics. The remaining hyper-parameters were constants of that notebook.
+  - That version did not record the chosen training images, the weight checksums, the skipped updates or the per-run environment.
+  - The current notebook records all of these, so a rerun with it would make every reported number traceable to a fully specified run.
 - **One architecture.** Only ResNet50 encoders were compared. In the MicroNet benchmark, other architectures such as SE-ResNeXt are stronger microscopy encoders.
   Comparing one of them against its own ImageNet counterpart is the natural next experiment.
 
