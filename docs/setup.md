@@ -35,12 +35,38 @@ pip install -r requirements.txt
   On the CPU every run is very slow.
 - **Smoke test.** To check the installation in a few minutes, set `epochs=2` in `PROTOCOL` and `EVAL_EVERY = 1`, then run up to section 7.
   Changing the protocol changes the protocol id, so the smoke runs are logged separately and never enter the tables of the study.
-- **Files.** Outside Colab, downloaded data and intermediate results go to `notebooks/workdir/`, which is git-ignored. Set the `UHCS_WORK` environment variable to use another location.
-  - Every finished run is logged to `notebooks/workdir/results/runs.csv` with its full configuration.
-  - The tables of a protocol are written to `summary_<protocol id>.md`.
-  - Section 10 changes `results/` and the README only when `PUBLISH = True` is set and the study is complete for the current protocol.
-- **Pinned inputs.** The annotations are fetched at a fixed commit of `bdecost/uhcs-segment`, and the MicroNet weights at fixed Hugging Face revisions; the weights are checked by SHA-256.
-  A weight file that fails the check is deleted and the run stops with an error.
+- **Files.** Outside Colab, data and intermediate results go to `notebooks/workdir/`, which is git-ignored. Set the `UHCS_WORK` environment variable to use another location.
+
+## Running without a browser
+
+Set `RUN_FEWSHOT = True` (and `PUBLISH = True` if the results should be copied into the repository at the end), then run:
+
+```bash
+jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/uhcs_pretraining_study.ipynb
+```
+
+One run takes about 4 minutes on a laptop RTX 2080 Super (Max-Q), so the full study takes about 13 hours. Keep the laptop on mains power and disable sleep.
+
+## How runs are logged and published
+
+- **Run log.** Every finished run is appended to `notebooks/workdir/results/runs.csv`.
+- **Run id.** A run's id is a hash of:
+  - the protocol settings;
+  - the split and the data fingerprint;
+  - the source of the encoder weights;
+  - the run's own settings (encoder, frozen or not, training-set size, seed, fold).
+
+  A finished run is reused only if all of these are unchanged. Changing any of them, for example the learning rate or a weight file, makes the notebook train the run again.
+- **Tables.** The result tables use only runs whose id the current settings reproduce. Runs with other settings or older weights can stay in the log without being mixed into the tables.
+- **Pinned inputs.**
+  - The annotations are fetched at a fixed commit of `bdecost/uhcs-segment`.
+  - The MicroNet weights are fetched at fixed Hugging Face revisions and checked by SHA-256. A weight file that fails the check is deleted and the run stops.
+  - After loading, the images and labels are fingerprinted and compared with the data of the reported results.
+- **Skipped updates.** Every run has a budget of 1000 iterations. With mixed precision, an iteration whose gradients overflow skips its update while the learning-rate schedule moves on.
+  The log records how often this happened: once or twice in 55 of the 192 reported runs.
+- **Summary.** Section 10 writes `summary_<protocol id>.md` to the working directory.
+- **Publishing.** With `PUBLISH = True`, section 10 first checks that all 192 runs and the figures exist. If something is missing, it lists it and changes nothing.
+  Otherwise it writes the files to a temporary folder and checks them, and only then replaces `results/` and the Results section of the README.
 
 ## Troubleshooting
 
