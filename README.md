@@ -6,7 +6,7 @@ Labelling micrographs pixel by pixel is slow and requires metallurgical expertis
 Stuckner et al. (2022) reported that encoders pre-trained on MicroNet, a large collection of microscopy images, segment better than ImageNet encoders when training data are scarce.
 I wanted to find out whether this holds for the ultrahigh carbon steel (UHCS) benchmark of DeCost et al. (2019) when only a few labelled micrographs are available.
 
-While setting up the evaluation, I noticed that the benchmark's original folds place micrographs of the same steel sample in different folds.
+While setting up the evaluation, The benchmark's original folds place micrographs of the same steel sample in different folds.
 I therefore grouped the images by sample before comparing three ResNet50 initialisations of a U-Net encoder:
 
 - **ImageNet**: the standard ImageNet weights;
